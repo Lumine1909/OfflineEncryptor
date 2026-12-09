@@ -1,17 +1,18 @@
 package io.github.lumine1909.offlineencryptor.paper;
 
-import io.github.lumine1909.offlineencryptor.NetworkProcessor;
+import io.github.lumine1909.offlineencryptor.NetworkHandler;
+import io.github.lumine1909.offlineencryptor.PacketInterceptorFactory;
 import io.netty.channel.Channel;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 
-public class PaperNetworkProcessor extends NetworkProcessor<ServerboundHelloPacket> {
+public class PaperNetworkHandler extends NetworkHandler<ServerboundHelloPacket> {
 
     public void inject(Channel channel) {
         // Thank you LimitedOfflineMode
         if (channel.pipeline().get("lom_login_interceptor") != null) {
-            channel.pipeline().addBefore("lom_login_interceptor", "oe_handler", new PaperPacketInterceptor(channel, this));
+            channel.pipeline().addBefore("lom_login_interceptor", "oe_handler", PacketInterceptorFactory.create(channel, this));
         } else {
-            channel.pipeline().addBefore("packet_handler", "oe_handler", new PaperPacketInterceptor(channel, this));
+            channel.pipeline().addBefore("packet_handler", "oe_handler", PacketInterceptorFactory.create(channel, this));
         }
     }
 

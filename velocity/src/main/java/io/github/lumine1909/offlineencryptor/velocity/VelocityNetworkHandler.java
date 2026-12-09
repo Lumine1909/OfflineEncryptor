@@ -2,14 +2,15 @@ package io.github.lumine1909.offlineencryptor.velocity;
 
 import com.velocitypowered.proxy.network.Connections;
 import com.velocitypowered.proxy.protocol.packet.ServerLoginPacket;
-import io.github.lumine1909.offlineencryptor.NetworkProcessor;
+import io.github.lumine1909.offlineencryptor.NetworkHandler;
+import io.github.lumine1909.offlineencryptor.PacketInterceptorFactory;
 import io.netty.channel.Channel;
 
-public class VelocityNetworkProcessor extends NetworkProcessor<ServerLoginPacket> {
+public class VelocityNetworkHandler extends NetworkHandler<ServerLoginPacket> {
 
     @Override
     public void inject(Channel channel) {
-        channel.pipeline().addBefore(Connections.HANDLER, "oe_handler", new VelocityPacketInterceptor(channel, this));
+        channel.pipeline().addBefore(Connections.HANDLER, "oe_handler", PacketInterceptorFactory.create(channel, this));
     }
 
     @Override

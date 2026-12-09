@@ -3,8 +3,9 @@ package io.github.lumine1909.offlineencryptor.velocity;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.network.Connections;
 import com.velocitypowered.proxy.protocol.packet.*;
-import io.github.lumine1909.offlineencryptor.NetworkProcessor;
+import io.github.lumine1909.offlineencryptor.NetworkHandler;
 import io.github.lumine1909.offlineencryptor.PacketInterceptor;
+import io.github.lumine1909.offlineencryptor.PacketInterceptorFactory;
 import io.github.lumine1909.offlineencryptor.compat.EncryptionCompats;
 import io.github.lumine1909.offlineencryptor.compat.ViaVersionCompat;
 import io.github.lumine1909.reflexion.Field;
@@ -21,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 import static com.velocitypowered.proxy.crypto.EncryptionUtils.decryptRsa;
 import static io.github.lumine1909.offlineencryptor.velocity.OfflineEncryptor.plugin;
 
-public class VelocityPacketInterceptor extends PacketInterceptor<HandshakePacket, ServerLoginPacket, EncryptionResponsePacket, JoinGamePacket> {
+public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPacket> {
 
     private static final Field<Boolean> field$authenticate = Field.of(EncryptionRequestPacket.class, "shouldAuthenticate");
     private static final Field<Boolean> field$onlineMode = Field.of(JoinGamePacket.class, "onlineMode", 1);
@@ -32,9 +33,13 @@ public class VelocityPacketInterceptor extends PacketInterceptor<HandshakePacket
     private final MinecraftConnection connection;
     private byte[] verify;
 
-    protected VelocityPacketInterceptor(Channel channel, NetworkProcessor<ServerLoginPacket> processor) {
-        super(channel, processor);
+    private VelocityPacketInterceptor(Channel channel, NetworkHandler<ServerLoginPacket> handler) {
+        super(channel, handler);
         connection = (MinecraftConnection) channel.pipeline().get(Connections.HANDLER);
+    }
+
+    public static void registerInterceptorFactory() {
+        PacketInterceptorFactory.register(VelocityPacketInterceptor::new);
     }
 
     @Override
@@ -45,7 +50,7 @@ public class VelocityPacketInterceptor extends PacketInterceptor<HandshakePacket
         }
         switch (msg) {
             case HandshakePacket packet -> {
-                processC2SHandshake(ctx, packet);
+                handleC2SHandshake(packet);
                 super.channelRead(ctx, msg);
             }
             case ServerLoginPacket packet -> {
@@ -58,9 +63,9 @@ public class VelocityPacketInterceptor extends PacketInterceptor<HandshakePacket
                     super.channelRead(ctx, msg);
                     return;
                 }
-                processC2SHello(ctx, packet);
+                handleC2SHello(packet);
             }
-            case EncryptionResponsePacket packet -> processC2SResponse(ctx, packet);
+            case EncryptionResponsePacket packet -> handleC2SResponse(ctx, packet);
             default -> super.channelRead(ctx, msg);
         }
     }
@@ -68,22 +73,20 @@ public class VelocityPacketInterceptor extends PacketInterceptor<HandshakePacket
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
         if (enabled && msg instanceof JoinGamePacket packet) {
-            processS2CLogin(ctx, packet);
+            handleS2CLogin(packet);
         }
         super.write(ctx, msg, promise);
     }
 
-    @Override
-    protected void processC2SHandshake(ChannelHandlerContext ctx, HandshakePacket packet) {
+    private void handleC2SHandshake(HandshakePacket packet) {
         if (!viaCompat.hasVia()) {
             validate(packet.getProtocolVersion().getProtocol());
         }
     }
 
-    @Override
-    protected void processC2SHello(ChannelHandlerContext ctx, ServerLoginPacket packet) {
+    private void handleC2SHello(ServerLoginPacket packet) {
         this.username = packet.getUsername();
-        processor.getCache().put(username, packet);
+        handler.getCache().put(username, packet);
         EncryptionRequestPacket request = generateEncryptionRequest();
         verify = Arrays.copyOf(request.getVerifyToken(), 4);
         connection.write(request);
@@ -100,8 +103,7 @@ public class VelocityPacketInterceptor extends PacketInterceptor<HandshakePacket
         return request;
     }
 
-    @Override
-    protected void processC2SResponse(ChannelHandlerContext ctx, EncryptionResponsePacket packet) {
+    private void handleC2SResponse(ChannelHandlerContext ctx, EncryptionResponsePacket packet) {
         try {
             KeyPair serverKeyPair = plugin.getServer().getServerKeyPair();
             byte[] decryptedVerifyToken = decryptRsa(serverKeyPair, packet.getVerifyToken());
@@ -110,23 +112,19 @@ public class VelocityPacketInterceptor extends PacketInterceptor<HandshakePacket
             }
             byte[] decryptedSharedSecret = decryptRsa(serverKeyPair, packet.getSharedSecret());
             connection.enableEncryption(decryptedSharedSecret);
-            channel.eventLoop().schedule(() -> {
-                if (!channel.isActive()) {
-                    return;
-                }
-                ctx.fireChannelRead(processor.getCache().remove(username));
-            }, 500, TimeUnit.MILLISECONDS); // Let you know you are using encryption :)
+            channel.eventLoop().schedule(() -> continueLogin(ctx), 500, TimeUnit.MILLISECONDS); // Let you know you are using encryption :)
         } catch (Exception e) {
-            throw new IllegalStateException("Protocol error", e);
+            e.printStackTrace();
+            // Just skip encryption...
+            continueLogin(ctx);
         }
     }
 
-    @Override
-    protected void processS2CLogin(ChannelHandlerContext ctx, JoinGamePacket packet) {
+    private void handleS2CLogin(JoinGamePacket packet) {
         if (field$onlineMode != null) {
             field$onlineMode.set(packet, true);
         }
         // This may happen multiple times due to server switching, do not uninject.
-        //processor.uninject(channel);
+        //handler.uninject(channel);
     }
 }

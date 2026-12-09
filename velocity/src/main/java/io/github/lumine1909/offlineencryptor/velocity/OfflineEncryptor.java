@@ -7,39 +7,37 @@ import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.protocol.packet.ServerLoginPacket;
-import io.github.lumine1909.offlineencryptor.NetworkProcessor;
+import io.github.lumine1909.offlineencryptor.NetworkHandler;
 import io.github.lumine1909.offlineencryptor.compat.EncryptionCompats;
 import io.github.lumine1909.offlineencryptor.compat.ViaVersionCompat;
 import io.github.lumine1909.offlineencryptor.velocity.metrics.Metrics;
-import org.slf4j.Logger;
 
 public class OfflineEncryptor {
 
     public static OfflineEncryptor plugin;
 
     private final VelocityServer server;
-    private final Logger logger;
     private final Metrics.Factory metricsFactory;
     private final EncryptionCompats encryptionCompats;
     private final ViaVersionCompat viaVersionCompat;
-    private final NetworkProcessor<ServerLoginPacket> processor = new VelocityNetworkProcessor();
+    private final NetworkHandler<ServerLoginPacket> handler = new VelocityNetworkHandler();
 
     @Inject
-    public OfflineEncryptor(ProxyServer server, Logger logger, Metrics.Factory metricsFactory) {
+    public OfflineEncryptor(ProxyServer server, Metrics.Factory metricsFactory) {
+        plugin = this;
         this.server = (VelocityServer) server;
-        this.logger = logger;
         this.metricsFactory = metricsFactory;
         this.encryptionCompats = EncryptionCompats.create(server.getConfiguration()::isOnlineMode, server);
         this.viaVersionCompat = ViaVersionCompat.create(true, server.getPluginManager().getPlugin("viaversion").isPresent());
-        plugin = this;
+        VelocityPacketInterceptor.registerInterceptorFactory();
     }
 
     public VelocityServer getServer() {
         return server;
     }
 
-    public NetworkProcessor<ServerLoginPacket> getNetworkProcessor() {
-        return processor;
+    public NetworkHandler<ServerLoginPacket> getNetworkProcessor() {
+        return handler;
     }
 
     @Subscribe
@@ -50,7 +48,7 @@ public class OfflineEncryptor {
 
     @Subscribe
     public void onPlayerDisconnect(DisconnectEvent event) {
-        processor.getCache().remove(event.getPlayer().getUsername());
+        handler.getCache().remove(event.getPlayer().getUsername());
     }
 
     public EncryptionCompats getEncryptionCompats() {

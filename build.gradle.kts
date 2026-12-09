@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "io.github.lumine1909"
-version = "2.4.0"
+version = "2.5.0-rc.1"
 
 repositories {
     mavenCentral()
@@ -17,11 +17,12 @@ repositories {
 dependencies {
     implementation(project(":common"))
     implementation(project(":paper"))
+    implementation(project(":paper_26_4"))
     implementation(project(":velocity"))
 }
 
 java {
-    toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+    toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 }
 
 tasks {
@@ -57,6 +58,7 @@ modrinth {
     gameVersions.addAll(generateVersions("26.1", 0, 2))
     gameVersions.addAll(generateVersions("26.2", 0, 0))
     gameVersions.addAll(generateVersions("26.3", 0, 0))
+    gameVersions.addAll(generateVersions("26.4", 0, 0))
 }
 
 fun generateVersions(mm: String, start: Int, end: Int): List<String> = (start..end).map { if (it == 0) mm else "$mm.$it" }

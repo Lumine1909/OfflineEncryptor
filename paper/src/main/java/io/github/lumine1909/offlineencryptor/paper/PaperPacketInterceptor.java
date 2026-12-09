@@ -1,7 +1,8 @@
 package io.github.lumine1909.offlineencryptor.paper;
 
-import io.github.lumine1909.offlineencryptor.NetworkProcessor;
+import io.github.lumine1909.offlineencryptor.NetworkHandler;
 import io.github.lumine1909.offlineencryptor.PacketInterceptor;
+import io.github.lumine1909.offlineencryptor.PacketInterceptorFactory;
 import io.github.lumine1909.offlineencryptor.compat.EncryptionCompats;
 import io.github.lumine1909.offlineencryptor.compat.ViaVersionCompat;
 import io.github.lumine1909.reflexion.Field;
@@ -16,13 +17,12 @@ import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import net.minecraft.network.protocol.login.ServerboundKeyPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerLoginPacketListenerImpl;
-import net.minecraft.util.CryptException;
 
 import javax.crypto.SecretKey;
 import java.security.PrivateKey;
 import java.util.concurrent.TimeUnit;
 
-public class PaperPacketInterceptor extends PacketInterceptor<ClientIntentionPacket, ServerboundHelloPacket, ServerboundKeyPacket, ClientboundLoginPacket> {
+public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPacket> {
 
     private static final Field<byte[]> field$challenge = Field.of(ServerLoginPacketListenerImpl.class, "challenge");
     private static final Field<Boolean> field$onlineMode = Field.of(ClientboundLoginPacket.class, "onlineMode", 1);
@@ -33,9 +33,13 @@ public class PaperPacketInterceptor extends PacketInterceptor<ClientIntentionPac
 
     private final Connection connection;
 
-    protected PaperPacketInterceptor(Channel channel, NetworkProcessor<ServerboundHelloPacket> processor) {
-        super(channel, processor);
+    private PaperPacketInterceptor(Channel channel, NetworkHandler<ServerboundHelloPacket> handler) {
+        super(channel, handler);
         connection = (Connection) channel.pipeline().get("packet_handler");
+    }
+
+    public static void registerInterceptorFactory() {
+        PacketInterceptorFactory.register(PaperPacketInterceptor::new);
     }
 
     @Override
@@ -46,7 +50,7 @@ public class PaperPacketInterceptor extends PacketInterceptor<ClientIntentionPac
         }
         switch (msg) {
             case ClientIntentionPacket packet -> {
-                processC2SHandshake(ctx, packet);
+                handleC2SHandshake(packet);
                 super.channelRead(ctx, msg);
             }
             case ServerboundHelloPacket packet -> {
@@ -54,9 +58,9 @@ public class PaperPacketInterceptor extends PacketInterceptor<ClientIntentionPac
                     super.channelRead(ctx, msg);
                     return;
                 }
-                processC2SHello(ctx, packet);
+                handleC2SHello(packet);
             }
-            case ServerboundKeyPacket packet -> processC2SResponse(ctx, packet);
+            case ServerboundKeyPacket packet -> handleC2SResponse(ctx, packet);
             default -> super.channelRead(ctx, msg);
         }
     }
@@ -64,28 +68,25 @@ public class PaperPacketInterceptor extends PacketInterceptor<ClientIntentionPac
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
         if (msg instanceof ClientboundLoginPacket packet) {
-            processS2CLogin(ctx, packet);
+            handleS2CLogin(packet);
         }
         super.write(ctx, msg, promise);
     }
 
-    @Override
-    protected void processC2SHandshake(ChannelHandlerContext ctx, ClientIntentionPacket packet) {
+    private void handleC2SHandshake(ClientIntentionPacket packet) {
         if (!viaCompat.hasVia()) {
             validate(packet.protocolVersion());
         }
     }
 
-    @Override
-    protected void processC2SHello(ChannelHandlerContext ctx, ServerboundHelloPacket packet) {
-        this.username = packet.name();
+    private void handleC2SHello(ServerboundHelloPacket packet) {
+        username = packet.name();
         ServerLoginPacketListenerImpl login = (ServerLoginPacketListenerImpl) connection.getPacketListener();
-        processor.getCache().put(username, packet);
+        handler.getCache().put(username, packet);
         connection.send(new ClientboundHelloPacket("", MinecraftServer.getServer().getKeyPair().getPublic().getEncoded(), field$challenge.get(login), false));
     }
 
-    @Override
-    protected void processC2SResponse(ChannelHandlerContext ctx, ServerboundKeyPacket packet) {
+    private void handleC2SResponse(ChannelHandlerContext ctx, ServerboundKeyPacket packet) {
         ServerLoginPacketListenerImpl login = (ServerLoginPacketListenerImpl) connection.getPacketListener();
         try {
             PrivateKey privateKey = server.getKeyPair().getPrivate();
@@ -93,23 +94,19 @@ public class PaperPacketInterceptor extends PacketInterceptor<ClientIntentionPac
                 throw new IllegalStateException("Protocol error");
             }
             SecretKey secretKey = packet.getSecretKey(privateKey);
-            this.connection.setEncryptionKey(secretKey);
-            channel.eventLoop().schedule(() -> {
-                if (!channel.isActive()) {
-                    return;
-                }
-                ctx.fireChannelRead(processor.getCache().remove(username));
-            }, 500, TimeUnit.MILLISECONDS); // Let you know you are using encryption :)
-        } catch (CryptException e) {
-            throw new IllegalStateException("Protocol error", e);
+            connection.setEncryptionKey(secretKey);
+            channel.eventLoop().schedule(() -> continueLogin(ctx), 500, TimeUnit.MILLISECONDS); // Let you know you are using encryption :)
+        } catch (Exception e) {
+            e.printStackTrace();
+            // Just skip encryption...
+            continueLogin(ctx);
         }
     }
 
-    @Override
-    protected void processS2CLogin(ChannelHandlerContext ctx, ClientboundLoginPacket packet) {
+    private void handleS2CLogin(ClientboundLoginPacket packet) {
         if (field$onlineMode != null) {
             field$onlineMode.set(packet, true);
         }
-        processor.uninject(channel);
+        handler.uninject(channel);
     }
 }

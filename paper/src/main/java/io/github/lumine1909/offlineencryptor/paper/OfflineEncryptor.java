@@ -1,14 +1,17 @@
 package io.github.lumine1909.offlineencryptor.paper;
 
-import io.github.lumine1909.offlineencryptor.NetworkProcessor;
+import io.github.lumine1909.offlineencryptor.NetworkHandler;
 import io.github.lumine1909.offlineencryptor.compat.EncryptionCompats;
 import io.github.lumine1909.offlineencryptor.compat.ViaVersionCompat;
 import io.github.lumine1909.offlineencryptor.paper.metrics.Metrics;
 import io.papermc.paper.network.ChannelInitializeListenerHolder;
 import net.kyori.adventure.key.Key;
+import net.minecraft.SharedConstants;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import static io.github.lumine1909.offlineencryptor.Constants.PROTOCOL_26_4;
 
 public class OfflineEncryptor extends JavaPlugin {
 
@@ -17,7 +20,7 @@ public class OfflineEncryptor extends JavaPlugin {
     public static OfflineEncryptor plugin;
     private final EncryptionCompats encryptionCompats = EncryptionCompats.create(Bukkit::getOnlineMode);
     private final ViaVersionCompat viaVersionCompat = ViaVersionCompat.create(false, Bukkit.getPluginManager().getPlugin("ViaVersion") != null);
-    private final NetworkProcessor<ServerboundHelloPacket> networkProcessor = new PaperNetworkProcessor();
+    private final NetworkHandler<ServerboundHelloPacket> networkHandler = new PaperNetworkHandler();
 
     private Metrics metrics;
 
@@ -26,7 +29,20 @@ public class OfflineEncryptor extends JavaPlugin {
         plugin = this;
         metrics = new Metrics(this, 27945);
         Bukkit.getPluginManager().registerEvents(new PlayerListener(), this);
-        ChannelInitializeListenerHolder.addListener(KEY, networkProcessor::inject);
+        ChannelInitializeListenerHolder.addListener(KEY, networkHandler::inject);
+        registerInterceptorFactory();
+    }
+
+    private void registerInterceptorFactory() {
+        String className = PaperPacketInterceptor.class.getName();
+        if (SharedConstants.getProtocolVersion() >= PROTOCOL_26_4) {
+            className = className.replace("paper", "paper_26_4");
+        }
+        try {
+            Class.forName(className).getDeclaredMethod("registerInterceptorFactory").invoke(null);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     @Override
@@ -37,8 +53,8 @@ public class OfflineEncryptor extends JavaPlugin {
         ChannelInitializeListenerHolder.removeListener(KEY);
     }
 
-    public NetworkProcessor<ServerboundHelloPacket> getPacketProcessor() {
-        return networkProcessor;
+    public NetworkHandler<ServerboundHelloPacket> getPacketProcessor() {
+        return networkHandler;
     }
 
     public EncryptionCompats getEncryptionCompats() {

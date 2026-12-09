@@ -5,7 +5,7 @@ import io.netty.channel.Channel;
 import java.util.HashMap;
 import java.util.Map;
 
-public abstract class NetworkProcessor<C2SHello> {
+public abstract class NetworkHandler<C2SHello> {
 
     protected final Map<String, C2SHello> C2S_HELLO_CACHE = new HashMap<>();
 

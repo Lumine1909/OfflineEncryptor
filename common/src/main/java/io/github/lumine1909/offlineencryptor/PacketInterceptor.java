@@ -4,21 +4,21 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 
-public abstract class PacketInterceptor<C2SHandshake, C2SHello, C2SResponse, S2CLogin> extends ChannelDuplexHandler {
+import static io.github.lumine1909.offlineencryptor.Constants.PROTOCOL_1_20_5;
+import static io.github.lumine1909.offlineencryptor.Constants.PROTOCOL_26_2;
 
-    private static final int PROTOCOL_1_20_5 = 766;
-    private static final int PROTOCOL_26_2 = 776;
+public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
 
     protected final Channel channel;
-    protected final NetworkProcessor<C2SHello> processor;
+    protected final NetworkHandler<C2SHello> handler;
 
     protected boolean enabled = true;
 
     protected String username = null;
 
-    protected PacketInterceptor(Channel channel, NetworkProcessor<C2SHello> processor) {
+    protected PacketInterceptor(Channel channel, NetworkHandler<C2SHello> handler) {
         this.channel = channel;
-        this.processor = processor;
+        this.handler = handler;
     }
 
     protected void validate(int protocolVersion) {
@@ -28,7 +28,7 @@ public abstract class PacketInterceptor<C2SHandshake, C2SHello, C2SResponse, S2C
     protected boolean validate(int protocolVersion, boolean hasAuth) {
         if (protocolVersion < PROTOCOL_1_20_5 || hasAuth) {
             if (protocolVersion < PROTOCOL_26_2) {
-                processor.uninject(channel);
+                handler.uninject(channel);
             }
             enabled = false;
             return false;
@@ -36,11 +36,10 @@ public abstract class PacketInterceptor<C2SHandshake, C2SHello, C2SResponse, S2C
         return true;
     }
 
-    protected abstract void processC2SHandshake(ChannelHandlerContext ctx, C2SHandshake packet);
-
-    protected abstract void processC2SHello(ChannelHandlerContext ctx, C2SHello packet);
-
-    protected abstract void processC2SResponse(ChannelHandlerContext ctx, C2SResponse packet);
-
-    protected abstract void processS2CLogin(ChannelHandlerContext ctx, S2CLogin packet);
+    protected void continueLogin(ChannelHandlerContext ctx) {
+        if (!channel.isActive()) {
+            return;
+        }
+        ctx.fireChannelRead(handler.getCache().remove(username));
+    }
 }
