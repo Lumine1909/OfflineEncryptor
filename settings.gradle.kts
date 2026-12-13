@@ -13,4 +13,4 @@ pluginManagement {
     }
 }
 
-include(":common", ":paper", ":paper_26_4", ":velocity", ":compatibility")
+include(":common", ":paper", ":paper_26_4", ":velocity", ":velocity_4", ":compatibility")

@@ -20,6 +20,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 import static com.velocitypowered.proxy.crypto.EncryptionUtils.decryptRsa;
+import static io.github.lumine1909.offlineencryptor.Constants.PROTOCOL_26_4;
 import static io.github.lumine1909.offlineencryptor.velocity.OfflineEncryptor.plugin;
 
 public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPacket> {
@@ -82,10 +83,16 @@ public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPack
         if (!viaCompat.hasVia()) {
             validate(packet.getProtocolVersion().getProtocol());
         }
+        int protocolVersion = packet.getProtocolVersion().getProtocol();
+        if (enabled && protocolVersion >= PROTOCOL_26_4) {
+            PacketInterceptor<ServerLoginPacket> newHandler = PacketInterceptorFactory.createWith(PacketInterceptorFactory.Version.NEW_VERSION, channel, handler);
+            newHandler.setProtocolVersion(protocolVersion);
+            handler.replace(newHandler);
+        }
     }
 
     private void handleC2SHello(ServerLoginPacket packet) {
-        this.username = packet.getUsername();
+        username = packet.getUsername();
         handler.getCache().put(username, packet);
         EncryptionRequestPacket request = generateEncryptionRequest();
         verify = Arrays.copyOf(request.getVerifyToken(), 4);

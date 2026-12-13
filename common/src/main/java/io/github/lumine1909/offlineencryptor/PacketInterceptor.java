@@ -13,8 +13,8 @@ public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
     protected final NetworkHandler<C2SHello> handler;
 
     protected boolean enabled = true;
-
     protected String username = null;
+    protected int protocolVersion = -1;
 
     protected PacketInterceptor(Channel channel, NetworkHandler<C2SHello> handler) {
         this.channel = channel;
@@ -25,8 +25,8 @@ public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
         validate(protocolVersion, false);
     }
 
-    protected boolean validate(int protocolVersion, boolean hasAuth) {
-        if (protocolVersion < PROTOCOL_1_20_5 || hasAuth) {
+    protected boolean validate(int protocolVersion, boolean hasEncryption) {
+        if (protocolVersion < PROTOCOL_1_20_5 || hasEncryption) {
             if (protocolVersion < PROTOCOL_26_2) {
                 handler.uninject(channel);
             }
@@ -41,5 +41,13 @@ public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
             return;
         }
         ctx.fireChannelRead(handler.getCache().remove(username));
+    }
+
+    public Channel getChannel() {
+        return channel;
+    }
+
+    public void setProtocolVersion(int protocolVersion) {
+        this.protocolVersion = protocolVersion;
     }
 }

@@ -83,7 +83,7 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
         username = packet.name();
         ServerLoginPacketListenerImpl login = (ServerLoginPacketListenerImpl) connection.getPacketListener();
         handler.getCache().put(username, packet);
-        connection.send(new ClientboundHelloPacket("", MinecraftServer.getServer().getKeyPair().getPublic().getEncoded(), field$challenge.get(login), false));
+        connection.send(new ClientboundHelloPacket("server", MinecraftServer.getServer().getKeyPair().getPublic().getEncoded(), field$challenge.get(login), false));
     }
 
     private void handleC2SResponse(ChannelHandlerContext ctx, ServerboundKeyPacket packet) {

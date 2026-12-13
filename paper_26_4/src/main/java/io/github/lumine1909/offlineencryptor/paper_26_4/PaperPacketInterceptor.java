@@ -20,7 +20,6 @@ import net.minecraft.util.crypto.*;
 
 import javax.crypto.SecretKey;
 import java.security.MessageDigest;
-import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
@@ -66,7 +65,7 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
                 }
                 handleC2SHello(packet);
             }
-            case ServerboundOptionsAppliedPacket packet -> handleC2SOptions(ctx, packet);
+            case ServerboundOptionsAppliedPacket _ -> handleC2SOptions(ctx);
             case ServerboundKeyPacket packet -> handleC2SResponse(ctx, packet);
             default -> super.channelRead(ctx, msg);
         }
@@ -89,10 +88,9 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
     private void handleC2SHello(ServerboundHelloPacket packet) {
         username = packet.name();
         handler.getCache().put(username, packet);
-        SessionKeyExchange.ServerSideFactory infoFactory = server.connectionPeerFactory();
-        sessionKeyExchange = infoFactory.createServerSide(connection.channelId(), "", SharedConstants.getCurrentVersion().protocolVersion(), false);
+        sessionKeyExchange = server.connectionPeerFactory().createServerSide(connection.channelId(), "server", SharedConstants.getCurrentVersion().protocolVersion(), false);
         SessionCommonInfo commonInfo = sessionKeyExchange.commonInfo();
-        connection.send(new ClientboundKeyPacket(commonInfo.salt(), "", sessionKeyExchange.publicKey(), commonInfo.authenticationRequested()));
+        connection.send(new ClientboundKeyPacket(commonInfo.salt(), "server", sessionKeyExchange.publicKey(), commonInfo.authenticationRequested()));
     }
 
     private void handleC2SResponse(ChannelHandlerContext ctx, ServerboundKeyPacket packet) {
@@ -102,7 +100,6 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
             pendingSessionKeys = Objects.requireNonNull(sessionKeyExchange, "Not in key negotiation").createSessionKeys(clientInfo);
             byte[] computedSignature = pendingSessionKeys.computeIntegrityDigest();
             if (!MessageDigest.isEqual(computedSignature, packet.signature())) {
-                System.out.println(Arrays.toString(computedSignature) + "\n" + Arrays.toString(packet.signature()));
                 throw new IllegalStateException("Signature mismatch, potential tampering detected!");
             }
             pendingIvSeeds = (new StreamCryptoUtils.IVGenerator(computedSignature)).generatePair();
@@ -112,18 +109,18 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
             // Just skip encryption...
             continueLogin(ctx);
         } finally {
-            this.sessionKeyExchange = null;
+            sessionKeyExchange = null;
         }
     }
 
-    private void handleC2SOptions(ChannelHandlerContext ctx, ServerboundOptionsAppliedPacket packet) {
+    private void handleC2SOptions(ChannelHandlerContext ctx) {
         SessionKeys sessionKeys = Objects.requireNonNull(pendingSessionKeys, "Key not initialized");
         pendingSessionKeys = null;
         SecretKey inboundKey = sessionKeys.inboundStreamKey(SessionKeyExchange.DEFAULT_SERVER_SIDE);
         SecretKey outboundKey = sessionKeys.outboundStreamKey(SessionKeyExchange.DEFAULT_SERVER_SIDE);
         StreamCryptoUtils.IVPair ivs = Objects.requireNonNull(pendingIvSeeds);
         try {
-            this.connection.setEncryptionKey(inboundKey, ivs.clientToServer(), outboundKey, ivs.serverToClient());
+            connection.setEncryptionKey(inboundKey, ivs.clientToServer(), outboundKey, ivs.serverToClient());
             channel.eventLoop().schedule(() -> continueLogin(ctx), 500, TimeUnit.MILLISECONDS); // Let you know you are using encryption :)
         } catch (CryptException e) {
             e.printStackTrace();

@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "io.github.lumine1909"
-version = "2.5.0-rc.1"
+version = "2.5.0"
 
 repositories {
     mavenCentral()
@@ -19,6 +19,7 @@ dependencies {
     implementation(project(":paper"))
     implementation(project(":paper_26_4"))
     implementation(project(":velocity"))
+    implementation(project(":velocity_4"))
 }
 
 java {

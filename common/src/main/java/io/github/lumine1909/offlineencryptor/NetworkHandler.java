@@ -13,6 +13,9 @@ public abstract class NetworkHandler<C2SHello> {
 
     public abstract void uninject(Channel channel);
 
+    public void replace(PacketInterceptor<C2SHello> handler) {
+    }
+
     public Map<String, C2SHello> getCache() {
         return C2S_HELLO_CACHE;
     }

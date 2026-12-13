@@ -29,7 +29,18 @@ public class OfflineEncryptor {
         this.metricsFactory = metricsFactory;
         this.encryptionCompats = EncryptionCompats.create(server.getConfiguration()::isOnlineMode, server);
         this.viaVersionCompat = ViaVersionCompat.create(true, server.getPluginManager().getPlugin("viaversion").isPresent());
-        VelocityPacketInterceptor.registerInterceptorFactory();
+        registerInterceptorFactory();
+    }
+
+    private void registerInterceptorFactory() {
+        String className = VelocityPacketInterceptor.class.getName();
+        try {
+            Class.forName(className).getDeclaredMethod("registerInterceptorFactory").invoke(null);
+            Class.forName(className.replace("velocity", "velocity_4")).getDeclaredMethod("registerInterceptorFactory").invoke(null);
+        } catch (Exception e) {
+            e.printStackTrace();
+            // This may happen on older version
+        }
     }
 
     public VelocityServer getServer() {
