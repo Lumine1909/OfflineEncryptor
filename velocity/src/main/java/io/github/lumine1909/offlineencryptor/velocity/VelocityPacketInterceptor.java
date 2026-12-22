@@ -16,6 +16,7 @@ import io.netty.channel.ChannelPromise;
 import java.security.KeyPair;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
@@ -55,16 +56,24 @@ public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPack
                 super.channelRead(ctx, msg);
             }
             case ServerLoginPacket packet -> {
-                if (!validate(
-                    viaCompat.getProtocolVersion(channel),
-                    encryptionCompats.hasEncryption(
+                // PreLoginEvent handlers may block (e.g. a profile lookup), so wait for them off the event loop,
+                // which is shared with other connections, and then continue the login on it.
+                Object sessionHandler = connection.getActiveSessionHandler();
+                CompletableFuture.supplyAsync(
+                    () -> encryptionCompats.hasEncryption(
                         packet.getUsername(), packet.getHolderUuid(), connection.getRemoteAddress(),
-                        channel, connection, connection.getActiveSessionHandler())
-                )) {
-                    super.channelRead(ctx, msg);
-                    return;
-                }
-                handleC2SHello(packet);
+                        channel, connection, sessionHandler),
+                    task -> Thread.ofVirtual().name("OfflineEncryptor PreLogin").start(task)
+                ).thenAcceptAsync(hasEncryption -> {
+                    if (!channel.isActive()) {
+                        return;
+                    }
+                    if (!validate(viaCompat.getProtocolVersion(channel), hasEncryption)) {
+                        ctx.fireChannelRead(packet);
+                        return;
+                    }
+                    handleC2SHello(packet);
+                }, channel.eventLoop());
             }
             case EncryptionResponsePacket packet -> handleC2SResponse(ctx, packet);
             default -> super.channelRead(ctx, msg);
