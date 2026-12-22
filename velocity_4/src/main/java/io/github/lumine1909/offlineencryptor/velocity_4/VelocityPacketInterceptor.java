@@ -97,7 +97,6 @@ public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPack
 
     private EncryptionRequestPacket generateEncryptionRequest() {
         keyExchangePair = SessionKeyExchange.generateKeyPair(SECURE_RANDOM);
-        ;
         keyExchangeSalt = SECURE_RANDOM.nextLong();
         EncryptionRequestPacket request = new EncryptionRequestPacket();
         request.setServerId("server");
