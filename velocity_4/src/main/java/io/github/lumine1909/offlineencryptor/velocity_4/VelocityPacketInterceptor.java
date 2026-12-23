@@ -57,16 +57,25 @@ public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPack
                 super.channelRead(ctx, msg);
             }
             case ServerLoginPacket packet -> {
-                if (!validate(
-                    viaCompat.getProtocolVersion(channel),
-                    encryptionCompats.hasEncryption(
-                        packet.getUsername(), packet.getHolderUuid(), connection.getRemoteAddress(),
-                        channel, connection, connection.getActiveSessionHandler())
-                )) {
+                int clientVersion = viaCompat.getProtocolVersion(channel);
+                if (!validate(clientVersion)) {
                     super.channelRead(ctx, msg);
                     return;
                 }
-                handleC2SHello(packet);
+                // PreLoginEvent handlers may block, don't wait for them on the event loop,
+                encryptionCompats.checkEncryption(
+                    packet.getUsername(), packet.getHolderUuid(), connection.getRemoteAddress(),
+                    channel, connection, connection.getActiveSessionHandler()
+                ).thenAcceptAsync(hasEncryption -> {
+                    if (!channel.isActive()) {
+                        return;
+                    }
+                    if (!validate(clientVersion, hasEncryption)) {
+                        ctx.fireChannelRead(packet);
+                        return;
+                    }
+                    handleC2SHello(packet);
+                }, channel.eventLoop());
             }
             case EncryptionResponsePacket packet -> handleC2SResponse(ctx, packet);
             case ServerboundOptionsAppliedPacket _ -> handleC2SOptions(ctx);
