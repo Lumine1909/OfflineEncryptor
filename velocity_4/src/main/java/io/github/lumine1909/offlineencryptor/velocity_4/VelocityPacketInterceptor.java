@@ -62,10 +62,8 @@ public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPack
                     super.channelRead(ctx, msg);
                     return;
                 }
-                // PreLoginEvent handlers may block (e.g. a profile lookup), so don't wait for them on the event loop,
-                // which is shared with other connections.
-                encryptionCompats.hasEncryption(
-                    plugin.getExecutor(),
+                // PreLoginEvent handlers may block, don't wait for them on the event loop,
+                encryptionCompats.checkEncryption(
                     packet.getUsername(), packet.getHolderUuid(), connection.getRemoteAddress(),
                     channel, connection, connection.getActiveSessionHandler()
                 ).thenAcceptAsync(hasEncryption -> {

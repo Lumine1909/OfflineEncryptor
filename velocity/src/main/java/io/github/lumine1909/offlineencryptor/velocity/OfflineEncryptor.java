@@ -12,9 +12,6 @@ import io.github.lumine1909.offlineencryptor.compat.EncryptionCompats;
 import io.github.lumine1909.offlineencryptor.compat.ViaVersionCompat;
 import io.github.lumine1909.offlineencryptor.velocity.metrics.Metrics;
 
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
-
 public class OfflineEncryptor {
 
     public static OfflineEncryptor plugin;
@@ -24,7 +21,6 @@ public class OfflineEncryptor {
     private final EncryptionCompats encryptionCompats;
     private final ViaVersionCompat viaVersionCompat;
     private final NetworkHandler<ServerLoginPacket> handler = new VelocityNetworkHandler();
-    private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Inject
     public OfflineEncryptor(ProxyServer server, Metrics.Factory metricsFactory) {
@@ -68,10 +64,6 @@ public class OfflineEncryptor {
 
     public EncryptionCompats getEncryptionCompats() {
         return encryptionCompats;
-    }
-
-    public Executor getExecutor() {
-        return executor;
     }
 
     public ViaVersionCompat getViaVersionCompat() {
