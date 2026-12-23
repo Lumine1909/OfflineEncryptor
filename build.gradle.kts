@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "io.github.lumine1909"
-version = "2.5.0"
+version = "2.5.1"
 
 repositories {
     mavenCentral()
@@ -59,7 +59,7 @@ modrinth {
     gameVersions.addAll(generateVersions("26.1", 0, 2))
     gameVersions.addAll(generateVersions("26.2", 0, 0))
     gameVersions.addAll(generateVersions("26.3", 0, 0))
-    gameVersions.addAll(generateVersions("26.4", 0, 0))
+    gameVersions.addAll(generateVersions("26.4", 0, 1))
 }
 
 fun generateVersions(mm: String, start: Int, end: Int): List<String> = (start..end).map { if (it == 0) mm else "$mm.$it" }
