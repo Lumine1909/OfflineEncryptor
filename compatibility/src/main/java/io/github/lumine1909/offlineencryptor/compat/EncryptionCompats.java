@@ -20,7 +20,9 @@ import java.net.SocketAddress;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 
 public class EncryptionCompats {
@@ -39,6 +41,10 @@ public class EncryptionCompats {
 
     public static EncryptionCompats create(BooleanSupplier disableByDefault, Object serverInstance) {
         return new EncryptionCompats(disableByDefault, serverInstance);
+    }
+
+    public CompletableFuture<Boolean> hasEncryption(Executor executor, String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+        return CompletableFuture.supplyAsync(() -> hasEncryption(username, uuid, socketAddress, channel, otherParams), executor);
     }
 
     public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {

@@ -17,7 +17,6 @@ import io.netty.channel.ChannelPromise;
 import java.security.KeyPair;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.lumine1909.offlineencryptor.velocity.OfflineEncryptor.plugin;
@@ -58,19 +57,22 @@ public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPack
                 super.channelRead(ctx, msg);
             }
             case ServerLoginPacket packet -> {
-                // PreLoginEvent handlers may block (e.g. a profile lookup), so wait for them off the event loop,
-                // which is shared with other connections, and then continue the login on it.
-                Object sessionHandler = connection.getActiveSessionHandler();
-                CompletableFuture.supplyAsync(
-                    () -> encryptionCompats.hasEncryption(
-                        packet.getUsername(), packet.getHolderUuid(), connection.getRemoteAddress(),
-                        channel, connection, sessionHandler),
-                    task -> Thread.ofVirtual().name("OfflineEncryptor PreLogin").start(task)
+                int clientVersion = viaCompat.getProtocolVersion(channel);
+                if (!validate(clientVersion)) {
+                    super.channelRead(ctx, msg);
+                    return;
+                }
+                // PreLoginEvent handlers may block (e.g. a profile lookup), so don't wait for them on the event loop,
+                // which is shared with other connections.
+                encryptionCompats.hasEncryption(
+                    plugin.getExecutor(),
+                    packet.getUsername(), packet.getHolderUuid(), connection.getRemoteAddress(),
+                    channel, connection, connection.getActiveSessionHandler()
                 ).thenAcceptAsync(hasEncryption -> {
                     if (!channel.isActive()) {
                         return;
                     }
-                    if (!validate(viaCompat.getProtocolVersion(channel), hasEncryption)) {
+                    if (!validate(clientVersion, hasEncryption)) {
                         ctx.fireChannelRead(packet);
                         return;
                     }

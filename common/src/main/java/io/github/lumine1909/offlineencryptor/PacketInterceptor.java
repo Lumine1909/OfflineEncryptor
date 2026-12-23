@@ -21,19 +21,30 @@ public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
         this.handler = handler;
     }
 
-    protected void validate(int protocolVersion) {
-        validate(protocolVersion, false);
-    }
-
-    protected boolean validate(int protocolVersion, boolean hasEncryption) {
-        if (protocolVersion < PROTOCOL_1_20_5 || hasEncryption) {
-            if (protocolVersion < PROTOCOL_26_2) {
-                handler.uninject(channel);
-            }
-            enabled = false;
+    protected boolean validate(int protocolVersion) {
+        if (protocolVersion < PROTOCOL_1_20_5) {
+            disable(protocolVersion);
             return false;
         }
         return true;
+    }
+
+    protected boolean validate(int protocolVersion, boolean hasEncryption) {
+        if (!validate(protocolVersion)) {
+            return false;
+        }
+        if (hasEncryption) {
+            disable(protocolVersion);
+            return false;
+        }
+        return true;
+    }
+
+    private void disable(int protocolVersion) {
+        if (protocolVersion < PROTOCOL_26_2) {
+            handler.uninject(channel);
+        }
+        enabled = false;
     }
 
     protected void continueLogin(ChannelHandlerContext ctx) {
