@@ -9,7 +9,6 @@ import fr.xephi.authme.AuthMe;
 import fr.xephi.authme.service.PremiumLoginVerifier;
 import io.github.lumine1909.reflexion.Field;
 import io.github.lumine1909.reflexion.Method;
-import io.github.lumine1909.reflexion.exception.NotFoundException;
 import io.netty.channel.Channel;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
@@ -26,23 +25,29 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
 
+import static io.github.lumine1909.reflexion.Class.NULLABLE;
+
 public class EncryptionCompats {
 
     public final List<EncryptionCompat> encryptionCompats;
     private final BooleanSupplier disableByDefault;
     private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    private EncryptionCompats(BooleanSupplier disableByDefault, Object serverInstance) {
+    EncryptionCompats(BooleanSupplier disableByDefault, List<EncryptionCompat> encryptionCompats) {
         this.disableByDefault = disableByDefault;
-        this.encryptionCompats = List.of(new DisableWithProxy(), new ChannelHasEncryptor(), new LeafEvent(), new LOM(), new FastLogin(), new AuthMePremium(), new VelocityEvent(serverInstance));
+        this.encryptionCompats = List.copyOf(encryptionCompats);
     }
 
     public static EncryptionCompats create(BooleanSupplier disableByDefault) {
-        return new EncryptionCompats(disableByDefault, null);
+        return create(disableByDefault, null);
     }
 
     public static EncryptionCompats create(BooleanSupplier disableByDefault, Object serverInstance) {
-        return new EncryptionCompats(disableByDefault, serverInstance);
+        // Check for existing encryption before asking the platform to decide for this connection.
+        return new EncryptionCompats(disableByDefault, List.of(
+            new DisableWithProxy(), new ChannelHasEncryptor(), new LOM(), new FastLogin(), new AuthMePremium(),
+            new LeafEvent(), new VelocityEvent(serverInstance)
+        ));
     }
 
     public CompletableFuture<Boolean> checkEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
@@ -51,235 +56,154 @@ public class EncryptionCompats {
 
     public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
         try {
-            Boolean nativeEncryption = null;
-            for (EncryptionCompat encryptionCompat : encryptionCompats) {
-                if (!encryptionCompat.isEnable()) {
-                    continue;
-                }
-                boolean hasEncryption = encryptionCompat.hasEncryption(username, uuid, socketAddress, channel, otherParams);
-                if (encryptionCompat instanceof LeafEvent) {
-                    // Leaf's per-connection decision overrides the global online-mode default.
-                    nativeEncryption = hasEncryption;
-                }
-                if (hasEncryption) {
-                    return true;
+            for (EncryptionCompat compat : encryptionCompats) {
+                Result result = compat.hasEncryption(username, uuid, socketAddress, channel, otherParams);
+                if (result != Result.UNDECIDED) {
+                    return result == Result.YES;
                 }
             }
-            return nativeEncryption != null ? nativeEncryption : disableByDefault.getAsBoolean();
+            return disableByDefault.getAsBoolean();
         } catch (Throwable t) {
             t.printStackTrace(); // What's happened?
             return true; // Disable encryption for safety
         }
     }
 
+    public enum Result {
+        YES, NO, UNDECIDED;
+
+        static Result positive(boolean present) {
+            return present ? YES : UNDECIDED;
+        }
+
+        static Result decisive(boolean present) {
+            return present ? YES : NO;
+        }
+    }
+
+    @FunctionalInterface
     public interface EncryptionCompat {
+        Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams);
+    }
 
-        boolean isEnable();
-
-        boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams);
+    private static boolean isPresent(String className) {
+        try {
+            Class.forName(className);
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
     }
 
     static class DisableWithProxy implements EncryptionCompat {
 
-        private final boolean enable;
-
-        DisableWithProxy() {
-            boolean enable;
-            try {
-                Class.forName("org.bukkit.Bukkit");
-                enable = true;
-            } catch (ClassNotFoundException e) {
-                enable = false;
-            }
-            this.enable = enable;
-        }
+        private final boolean enabled = isPresent("org.bukkit.Bukkit");
 
         @Override
-        public boolean isEnable() {
-            return enable;
-        }
-
-        @Override
-        public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
-            return Bukkit.getServerConfig().isProxyEnabled();
+        public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+            return Result.positive(enabled && Bukkit.getServerConfig().isProxyEnabled());
         }
     }
 
     static class ChannelHasEncryptor implements EncryptionCompat {
 
         @Override
-        public boolean isEnable() {
-            return true;
-        }
-
-        @Override
-        public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
-            return channel.pipeline().get("encrypt") != null || channel.pipeline().get("cipher-encoder") != null;
+        public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+            return Result.positive(channel.pipeline().get("encrypt") != null || channel.pipeline().get("cipher-encoder") != null);
         }
     }
 
     static class LeafEvent implements EncryptionCompat {
 
-        private final boolean enable;
+        private final boolean enabled = isPresent("org.dreeam.leaf.event.AsyncPreAuthenticateEvent");
 
-        LeafEvent() {
-            boolean enable;
-            try {
-                Class.forName("org.dreeam.leaf.event.AsyncPreAuthenticateEvent");
-                enable = true;
-            } catch (ClassNotFoundException e) {
-                enable = false;
+        @Override
+        public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+            if (!enabled) {
+                return Result.UNDECIDED;
             }
-            this.enable = enable;
-        }
-
-        @Override
-        public boolean isEnable() {
-            return enable;
-        }
-
-        // Awful but I have to do that
-        @Override
-        public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
-            return new AsyncPreAuthenticateEvent(username, uuid, socketAddress, !Bukkit.getOnlineMode()).callEvent();
+            return Result.decisive(new AsyncPreAuthenticateEvent(username, uuid, socketAddress, !Bukkit.getOnlineMode()).callEvent());
         }
     }
 
     static class LOM implements EncryptionCompat {
 
-        private final boolean enable;
-        private final Method<Boolean> method$isUserAllowed;
+        private final Method<Boolean> method$isUserAllowed = Method.of(
+            "de.moritxius.limitedofflinemode.LimitedOfflineModePaper", "isUserAllowed", NULLABLE, boolean.class, String.class);
 
-        LOM() {
-            boolean enable = true;
-            Method<Boolean> method$isUserAllowed;
-            try {
-                method$isUserAllowed = Method.of("de.moritxius.limitedofflinemode.LimitedOfflineModePaper", "isUserAllowed", boolean.class, String.class);
-            } catch (NotFoundException e) {
-                enable = false;
-                method$isUserAllowed = null;
+        @Override
+        public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+            if (method$isUserAllowed == null) {
+                return Result.UNDECIDED;
             }
-            this.method$isUserAllowed = method$isUserAllowed;
-            this.enable = enable;
-        }
-
-        @Override
-        public boolean isEnable() {
-            // Thank you dynamic unloading
-            return enable && Bukkit.getPluginManager().getPlugin("LimitedOfflineMode") != null;
-        }
-
-        @Override
-        public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
             Plugin plugin = Bukkit.getPluginManager().getPlugin("LimitedOfflineMode");
-            return plugin != null && plugin.isEnabled() && !method$isUserAllowed.invoke(plugin, username);
+            return Result.positive(plugin != null && plugin.isEnabled() && !method$isUserAllowed.invoke(plugin, username));
         }
     }
 
     static class FastLogin implements EncryptionCompat {
 
-        private final boolean enable;
-
-        FastLogin() {
-            boolean enable = true;
-            try {
-                Class.forName("com.github.games647.fastlogin.bukkit.FastLoginBukkit");
-            } catch (ClassNotFoundException e) {
-                enable = false;
-            }
-            this.enable = enable;
-        }
+        private final boolean enabled = isPresent("com.github.games647.fastlogin.bukkit.FastLoginBukkit");
 
         @Override
-        public boolean isEnable() {
-            return enable;
-        }
-
-        @Override
-        public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
-            if (Bukkit.getPluginManager().getPlugin("FastLogin") instanceof FastLoginBukkit plugin && plugin.isEnabled()) {
-                return plugin.getSession((InetSocketAddress) socketAddress).getVerifyToken().length != 0;
-            } else {
-                return false;
+        public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+            if (enabled && Bukkit.getPluginManager().getPlugin("FastLogin") instanceof FastLoginBukkit plugin && plugin.isEnabled()) {
+                var session = plugin.getSession((InetSocketAddress) socketAddress);
+                return Result.positive(session != null && session.getVerifyToken().length != 0);
             }
+            return Result.UNDECIDED;
         }
     }
 
     static class AuthMePremium implements EncryptionCompat {
 
-        private static final Field<?> field$injector = Field.of("fr.xephi.authme.AuthMe", "injector", 1);
-        private static final Method<?> method$getSingleton = Method.of("ch.jalu.injector.Injector", "getSingleton", 1, Object.class, Class.class);
+        private static final Field<?> field$injector = Field.of("fr.xephi.authme.AuthMe", "injector", NULLABLE);
+        private static final Method<?> method$getSingleton = Method.of("ch.jalu.injector.Injector", "getSingleton", NULLABLE, Object.class, Class.class);
 
-        private final boolean enable;
-        private final Field<ConcurrentHashMap<String, ?>> field$verified;
+        private final Field<ConcurrentHashMap<String, ?>> field$verified = Field.of("fr.xephi.authme.service.PremiumLoginVerifier", "verified", NULLABLE);
 
-        AuthMePremium() {
-            boolean enable = true;
-            Field<ConcurrentHashMap<String, ?>> field$verified;
-            try {
-                field$verified = Field.of("fr.xephi.authme.service.PremiumLoginVerifier", "verified");
-            } catch (NotFoundException e) {
-                enable = false;
-                field$verified = null;
+        @Override
+        public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+            if (field$verified == null || field$injector == null || method$getSingleton == null) {
+                return Result.UNDECIDED;
             }
-            this.enable = enable;
-            this.field$verified = field$verified;
-        }
-
-        @Override
-        public boolean isEnable() {
-            return enable;
-        }
-
-        @Override
-        public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
             if (Bukkit.getPluginManager().getPlugin("AuthMe") instanceof AuthMe plugin && plugin.isEnabled()) {
-                return field$verified.get(method$getSingleton.invoke(field$injector.get(plugin), PremiumLoginVerifier.class)).containsKey(username.toLowerCase(Locale.ROOT));
-            } else {
-                return false;
+                Object verifier = method$getSingleton.invoke(field$injector.get(plugin), PremiumLoginVerifier.class);
+                return Result.positive(field$verified.get(verifier).containsKey(username.toLowerCase(Locale.ROOT)));
             }
+            return Result.UNDECIDED;
         }
     }
 
     static class VelocityEvent implements EncryptionCompat {
 
-        private final boolean enable;
         private final Object proxyServer;
-        private final Field<?> field$inbound;
+        private final Field<?> field$inbound = Field.of("com.velocitypowered.proxy.connection.client.InitialLoginSessionHandler", "inbound", NULLABLE);
 
         VelocityEvent(Object proxyServer) {
-            Field<?> field$inbound;
-            boolean enable = true;
-            try {
-                field$inbound = Field.of("com.velocitypowered.proxy.connection.client.InitialLoginSessionHandler", "inbound");
-            } catch (NotFoundException e) {
-                enable = false;
-                field$inbound = null;
-            }
-            this.field$inbound = field$inbound;
-            this.enable = enable;
             this.proxyServer = proxyServer;
         }
 
         @Override
-        public boolean isEnable() {
-            return enable;
-        }
-
-        // Awful but I have to do that
-        @Override
-        public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+        public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
+            if (proxyServer == null || field$inbound == null) {
+                return Result.UNDECIDED;
+            }
             VelocityServer server = (VelocityServer) proxyServer;
             MinecraftConnection mcConnection = (MinecraftConnection) otherParams[0];
             Object inbound = field$inbound.get(otherParams[1]);
 
             final PreLoginEvent event = new PreLoginEvent((InboundConnection) inbound, username, uuid);
             server.getEventManager().fire(event).join();
-            if (mcConnection.isClosed()) {
-                return true;
+            return mcConnection.isClosed() ? Result.YES : decision(event.getResult());
+        }
+
+        static Result decision(PreLoginEvent.PreLoginComponentResult result) {
+            if (result.isForceOfflineMode()) {
+                return Result.NO;
             }
-            PreLoginEvent.PreLoginComponentResult result = event.getResult();
-            return !result.isForceOfflineMode() && (server.getConfiguration().isOnlineMode() || result.isOnlineModeAllowed());
+            // A plain allow leaves the decision to the proxy's online-mode setting.
+            return Result.positive(!result.isAllowed() || result.isOnlineModeAllowed());
         }
     }
 }
