@@ -27,7 +27,7 @@ public class OfflineEncryptor {
         plugin = this;
         this.server = (VelocityServer) server;
         this.metricsFactory = metricsFactory;
-        this.encryptionCompats = EncryptionCompats.create(() -> server.getConfiguration().isOnlineMode(), server);
+        this.encryptionCompats = EncryptionCompats.create(server.getConfiguration()::isOnlineMode, server);
         this.viaVersionCompat = ViaVersionCompat.create(true, server.getPluginManager().getPlugin("viaversion").isPresent());
         registerInterceptorFactory();
     }

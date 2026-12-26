@@ -43,7 +43,6 @@ public class EncryptionCompats {
     }
 
     public static EncryptionCompats create(BooleanSupplier disableByDefault, Object serverInstance) {
-        // Check for existing encryption before asking the platform to decide for this connection.
         return new EncryptionCompats(disableByDefault, List.of(
             new DisableWithProxy(), new ChannelHasEncryptor(), new LOM(), new FastLogin(), new AuthMePremium(),
             new LeafEvent(), new VelocityEvent(serverInstance)
@@ -58,7 +57,7 @@ public class EncryptionCompats {
         try {
             for (EncryptionCompat compat : encryptionCompats) {
                 Result result = compat.hasEncryption(username, uuid, socketAddress, channel, otherParams);
-                if (result != Result.UNDECIDED) {
+                if (result != Result.UNKNOWN) {
                     return result == Result.YES;
                 }
             }
@@ -70,10 +69,10 @@ public class EncryptionCompats {
     }
 
     public enum Result {
-        YES, NO, UNDECIDED;
+        YES, NO, UNKNOWN;
 
         static Result positive(boolean present) {
-            return present ? YES : UNDECIDED;
+            return present ? YES : UNKNOWN;
         }
 
         static Result decisive(boolean present) {
@@ -117,10 +116,11 @@ public class EncryptionCompats {
 
         private final boolean enabled = isPresent("org.dreeam.leaf.event.AsyncPreAuthenticateEvent");
 
+        // Awful but I have to call the event
         @Override
         public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
             if (!enabled) {
-                return Result.UNDECIDED;
+                return Result.UNKNOWN;
             }
             return Result.decisive(new AsyncPreAuthenticateEvent(username, uuid, socketAddress, !Bukkit.getOnlineMode()).callEvent());
         }
@@ -134,9 +134,10 @@ public class EncryptionCompats {
         @Override
         public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
             if (method$isUserAllowed == null) {
-                return Result.UNDECIDED;
+                return Result.UNKNOWN;
             }
             Plugin plugin = Bukkit.getPluginManager().getPlugin("LimitedOfflineMode");
+            // Thank you dynamic unloading
             return Result.positive(plugin != null && plugin.isEnabled() && !method$isUserAllowed.invoke(plugin, username));
         }
     }
@@ -151,7 +152,7 @@ public class EncryptionCompats {
                 var session = plugin.getSession((InetSocketAddress) socketAddress);
                 return Result.positive(session != null && session.getVerifyToken().length != 0);
             }
-            return Result.UNDECIDED;
+            return Result.UNKNOWN;
         }
     }
 
@@ -165,13 +166,13 @@ public class EncryptionCompats {
         @Override
         public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
             if (field$verified == null || field$injector == null || method$getSingleton == null) {
-                return Result.UNDECIDED;
+                return Result.UNKNOWN;
             }
             if (Bukkit.getPluginManager().getPlugin("AuthMe") instanceof AuthMe plugin && plugin.isEnabled()) {
                 Object verifier = method$getSingleton.invoke(field$injector.get(plugin), PremiumLoginVerifier.class);
                 return Result.positive(field$verified.get(verifier).containsKey(username.toLowerCase(Locale.ROOT)));
             }
-            return Result.UNDECIDED;
+            return Result.UNKNOWN;
         }
     }
 
@@ -184,10 +185,11 @@ public class EncryptionCompats {
             this.proxyServer = proxyServer;
         }
 
+        // Awful but I have to call the event
         @Override
         public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
             if (proxyServer == null || field$inbound == null) {
-                return Result.UNDECIDED;
+                return Result.UNKNOWN;
             }
             VelocityServer server = (VelocityServer) proxyServer;
             MinecraftConnection mcConnection = (MinecraftConnection) otherParams[0];
@@ -195,15 +197,12 @@ public class EncryptionCompats {
 
             final PreLoginEvent event = new PreLoginEvent((InboundConnection) inbound, username, uuid);
             server.getEventManager().fire(event).join();
-            return mcConnection.isClosed() ? Result.YES : decision(event.getResult());
-        }
-
-        static Result decision(PreLoginEvent.PreLoginComponentResult result) {
-            if (result.isForceOfflineMode()) {
-                return Result.NO;
+            PreLoginEvent.PreLoginComponentResult result = event.getResult();
+            if (mcConnection.isClosed() || !result.isAllowed()) {
+                // Don't encrypt a closed or disallowed player...
+                return Result.YES;
             }
-            // A plain allow leaves the decision to the proxy's online-mode setting.
-            return Result.positive(!result.isAllowed() || result.isOnlineModeAllowed());
+            return Result.decisive(!result.isForceOfflineMode() && (server.getConfiguration().isOnlineMode() || result.isOnlineModeAllowed()));
         }
     }
 }
