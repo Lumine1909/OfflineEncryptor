@@ -7,7 +7,8 @@ dependencies {
     compileOnly("com.velocitypowered:velocity-api:3.6.0-SNAPSHOT")
     compileOnly("com.velocitypowered:velocity-proxy:3.6.0-SNAPSHOT")
 
-
+    testImplementation("io.github.lumine1909:reflexion:0.7.1")
+    testImplementation("cn.dreeam.leaf:leaf-api:1.21.11-R0.1-SNAPSHOT")
     testImplementation("com.velocitypowered:velocity-proxy:3.6.0-SNAPSHOT")
     testImplementation("com.velocitypowered:velocity-api:3.6.0-SNAPSHOT")
     testImplementation("io.netty:netty-transport:4.1.118.Final")

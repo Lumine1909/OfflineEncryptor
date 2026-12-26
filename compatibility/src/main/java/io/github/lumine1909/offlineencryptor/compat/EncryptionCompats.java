@@ -161,7 +161,7 @@ public class EncryptionCompats {
         private static final Field<?> field$injector = Field.of("fr.xephi.authme.AuthMe", "injector", NULLABLE);
         private static final Method<?> method$getSingleton = Method.of("ch.jalu.injector.Injector", "getSingleton", NULLABLE, Object.class, Class.class);
         private static final Field<?> field$verified = Field.of("fr.xephi.authme.service.PremiumLoginVerifier", "verified", NULLABLE);
-        private static final Method<UUID> method$get = Method.of("fr.xephi.authme.premium.VerifiedPremiumSessions", "get", UUID.class, String.class);
+        private static final Method<UUID> method$get = Method.of("fr.xephi.authme.premium.VerifiedPremiumSessions", "get", NULLABLE, UUID.class, String.class);
 
         @Override
         public Result hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
@@ -172,7 +172,7 @@ public class EncryptionCompats {
                 Object storage = field$verified.get(method$getSingleton.invoke(field$injector.get(plugin), PremiumLoginVerifier.class));
                 if (storage instanceof Map<?, ?> map) {
                     return Result.positive(map.containsKey(username.toLowerCase(Locale.ROOT)));
-                } else {
+                } else if (method$get != null) {
                     return Result.positive(method$get.invoke(storage, username) != null);
                 }
             }
