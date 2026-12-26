@@ -51,15 +51,21 @@ public class EncryptionCompats {
 
     public boolean hasEncryption(String username, UUID uuid, SocketAddress socketAddress, Channel channel, Object... otherParams) {
         try {
+            Boolean nativeEncryption = null;
             for (EncryptionCompat encryptionCompat : encryptionCompats) {
                 if (!encryptionCompat.isEnable()) {
                     continue;
                 }
-                if (encryptionCompat.hasEncryption(username, uuid, socketAddress, channel, otherParams)) {
+                boolean hasEncryption = encryptionCompat.hasEncryption(username, uuid, socketAddress, channel, otherParams);
+                if (encryptionCompat instanceof LeafEvent) {
+                    // Leaf's per-connection decision overrides the global online-mode default.
+                    nativeEncryption = hasEncryption;
+                }
+                if (hasEncryption) {
                     return true;
                 }
             }
-            return disableByDefault.getAsBoolean();
+            return nativeEncryption != null ? nativeEncryption : disableByDefault.getAsBoolean();
         } catch (Throwable t) {
             t.printStackTrace(); // What's happened?
             return true; // Disable encryption for safety
