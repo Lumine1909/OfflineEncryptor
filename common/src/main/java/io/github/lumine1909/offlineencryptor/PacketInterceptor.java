@@ -12,6 +12,7 @@ public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
     protected final Channel channel;
     protected final NetworkHandler<C2SHello> handler;
 
+    private C2SHello pendingHello;
     protected boolean enabled = true;
     protected String username = null;
     protected int protocolVersion = -1;
@@ -47,11 +48,17 @@ public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
         enabled = false;
     }
 
+    protected void startLogin(String username, C2SHello hello) {
+        this.username = username;
+        this.pendingHello = hello;
+    }
+
     protected void continueLogin(ChannelHandlerContext ctx) {
-        if (!channel.isActive()) {
-            return;
+        C2SHello hello = pendingHello;
+        pendingHello = null;
+        if (channel.isActive() && hello != null) {
+            ctx.fireChannelRead(hello);
         }
-        ctx.fireChannelRead(handler.getCache().remove(username));
     }
 
     public Channel getChannel() {

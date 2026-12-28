@@ -28,7 +28,6 @@ public class OfflineEncryptor extends JavaPlugin {
     public void onEnable() {
         plugin = this;
         metrics = new Metrics(this, 27945);
-        Bukkit.getPluginManager().registerEvents(new PlayerListener(), this);
         ChannelInitializeListenerHolder.addListener(KEY, networkHandler::inject);
         registerInterceptorFactory();
     }
