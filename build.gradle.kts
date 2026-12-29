@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "io.github.lumine1909"
-version = "2.5.1"
+version = "2.5.2"
 
 repositories {
     mavenCentral()
