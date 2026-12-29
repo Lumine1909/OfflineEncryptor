@@ -2,7 +2,6 @@ package io.github.lumine1909.offlineencryptor.velocity;
 
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.Subscribe;
-import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.proxy.VelocityServer;
@@ -55,11 +54,6 @@ public class OfflineEncryptor {
     public void onProxyInitialization(ProxyInitializeEvent event) {
         metricsFactory.make(this, 27988);
         ServerChannelInitializerInjector.injectToServer(this.server);
-    }
-
-    @Subscribe
-    public void onPlayerDisconnect(DisconnectEvent event) {
-        handler.getCache().remove(event.getPlayer().getUsername());
     }
 
     public EncryptionCompats getEncryptionCompats() {

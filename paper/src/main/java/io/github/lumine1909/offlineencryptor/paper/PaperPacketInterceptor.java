@@ -80,9 +80,8 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
     }
 
     private void handleC2SHello(ServerboundHelloPacket packet) {
-        username = packet.name();
+        startLogin(packet.name(), packet);
         ServerLoginPacketListenerImpl login = (ServerLoginPacketListenerImpl) connection.getPacketListener();
-        handler.getCache().put(username, packet);
         connection.send(new ClientboundHelloPacket("server", MinecraftServer.getServer().getKeyPair().getPublic().getEncoded(), field$challenge.get(login), false));
     }
 

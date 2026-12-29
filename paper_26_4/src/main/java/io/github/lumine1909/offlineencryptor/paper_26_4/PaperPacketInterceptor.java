@@ -86,8 +86,7 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
     }
 
     private void handleC2SHello(ServerboundHelloPacket packet) {
-        username = packet.name();
-        handler.getCache().put(username, packet);
+        startLogin(packet.name(), packet);
         sessionKeyExchange = server.connectionPeerFactory().createServerSide(connection.channelId(), "server", SharedConstants.getCurrentVersion().protocolVersion(), false);
         SessionCommonInfo commonInfo = sessionKeyExchange.commonInfo();
         connection.send(new ClientboundKeyPacket(commonInfo.salt(), "server", sessionKeyExchange.publicKey(), commonInfo.authenticationRequested()));

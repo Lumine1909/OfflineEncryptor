@@ -101,8 +101,7 @@ public class VelocityPacketInterceptor extends PacketInterceptor<ServerLoginPack
     }
 
     private void handleC2SHello(ServerLoginPacket packet) {
-        username = packet.getUsername();
-        handler.getCache().put(username, packet);
+        startLogin(packet.getUsername(), packet);
         EncryptionRequestPacket request = generateEncryptionRequest();
         verify = Arrays.copyOf(request.getVerifyToken(), 4);
         connection.write(request);
