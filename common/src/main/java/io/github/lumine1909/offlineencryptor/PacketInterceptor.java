@@ -56,9 +56,16 @@ public abstract class PacketInterceptor<C2SHello> extends ChannelDuplexHandler {
     protected void continueLogin(ChannelHandlerContext ctx) {
         C2SHello hello = pendingHello;
         pendingHello = null;
-        if (channel.isActive() && hello != null) {
-            ctx.fireChannelRead(hello);
+        if (!channel.isActive()) {
+            return;
         }
+        if (hello == null) {
+            // Throwing inside a scheduled task would only fail its future.
+            ctx.fireExceptionCaught(new IllegalStateException("Missing pending login packet"));
+            ctx.close();
+            return;
+        }
+        ctx.fireChannelRead(hello);
     }
 
     public Channel getChannel() {
