@@ -10,6 +10,7 @@ import io.github.lumine1909.reflexion.Field;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
+import io.netty.util.AttributeKey;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
@@ -26,6 +27,9 @@ import java.util.concurrent.TimeUnit;
 public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPacket> {
 
     private static final Field<Boolean> field$onlineMode = Field.of(ClientboundLoginPacket.class, "onlineMode", 1);
+
+    // Paper's ChannelAttributes.KEY_EXCHANGE_PROTOCOL_VERSION isn't available on 26.4.
+    private static final AttributeKey<Integer> KEY_EXCHANGE_PROTOCOL_VERSION = AttributeKey.valueOf("paper:key_exchange_protocol_version");
 
     private static final MinecraftServer server = MinecraftServer.getServer();
 
@@ -87,7 +91,10 @@ public class PaperPacketInterceptor extends PacketInterceptor<ServerboundHelloPa
 
     private void handleC2SHello(ServerboundHelloPacket packet) {
         startLogin(packet.name(), packet);
-        sessionKeyExchange = server.connectionPeerFactory().createServerSide(connection.channelId(), "server", SharedConstants.getCurrentVersion().protocolVersion(), false);
+        // ViaVersion can translate the handshake, but the client signs with its own protocol version.
+        int protocolVersion = Objects.requireNonNullElse(channel.attr(KEY_EXCHANGE_PROTOCOL_VERSION).get(),
+                SharedConstants.getCurrentVersion().protocolVersion());
+        sessionKeyExchange = server.connectionPeerFactory().createServerSide(connection.channelId(), "server", protocolVersion, false);
         SessionCommonInfo commonInfo = sessionKeyExchange.commonInfo();
         connection.send(new ClientboundKeyPacket(commonInfo.salt(), "server", sessionKeyExchange.publicKey(), commonInfo.authenticationRequested()));
     }
